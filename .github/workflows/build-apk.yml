@@ -66,6 +66,13 @@ jobs:
           grep -n "USE_BIOMETRIC" "$MAN"
           # keyboard/focus fix after fingerprint + resize when keyboard opens
           cp android-patch/MainActivity.java build/android/app/src/main/java/com/roni/hisab/MainActivity.java
+          # Google Drive backup sign-in plugin + Google Play services auth library
+          cp android-patch/GDrivePlugin.java build/android/app/src/main/java/com/roni/hisab/GDrivePlugin.java
+          APPG=build/android/app/build.gradle
+          grep -q play-services-auth "$APPG" || sed -i '0,/^dependencies {/s##dependencies {\n    implementation "com.google.android.gms:play-services-auth:21.3.0"#' "$APPG"
+          grep -n "play-services-auth" "$APPG" || { echo "::error::play-services-auth not added"; exit 1; }
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 23/' build/android/variables.gradle
+          grep -n "minSdkVersion" build/android/variables.gradle
           grep -q windowSoftInputMode "$MAN" || sed -i 's#android:name=".MainActivity"#android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"#' "$MAN"
           grep -n "windowSoftInputMode" "$MAN" || { echo "::error::windowSoftInputMode not set"; exit 1; }
           grep -n "file-opener" build/android/capacitor.settings.gradle || { echo "::error::file opener plugin not linked"; exit 1; }
@@ -99,7 +106,8 @@ jobs:
             "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk 2>&1 | tee build.log || report "zipalign failed"
             "$BT/apksigner" sign --ks ks.p12 --ks-type PKCS12 --ks-key-alias ronihisab --ks-pass env:P --key-pass env:P --out "$GITHUB_WORKSPACE/RoniHisab.apk" aligned.apk 2>&1 | tee build.log || report "apksigner failed"
             rm -f ks.p12
-            "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/RoniHisab.apk" | grep -i "certificate DN" || true
+            # SHA-1 is what Google Cloud Console asks for (Android OAuth client for Drive backup)
+            "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/RoniHisab.apk" | grep -iE "certificate DN|SHA-1" | while read -r l; do echo "::notice title=Signing certificate::$l"; done || true
           else
             echo "::warning::Signing secrets not set - building a DEBUG APK. Updates may need reinstall."
             ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log || report "gradle assembleDebug failed"
@@ -107,7 +115,15 @@ jobs:
           fi
           ls -la "$GITHUB_WORKSPACE/RoniHisab.apk"
 
+      - name: Keep APK as a build artifact (test branches)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoniHisab-apk
+          path: RoniHisab.apk
+
       - name: Publish APK to Releases
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}

@@ -1,5 +1,6 @@
 package com.roni.hisab;
 
+import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
@@ -10,6 +11,13 @@ import com.getcapacitor.BridgeActivity;
  * Give focus back to the WebView every time this screen becomes active again.
  */
 public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        // Google Drive backup sign-in (android-patch/GDrivePlugin.java)
+        registerPlugin(GDrivePlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+
     private void focusWebView() {
         try {
             if (getBridge() == null) return;

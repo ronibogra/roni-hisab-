@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1F4E78">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com; form-action 'none'; base-uri 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>Roni Hisab</title>
@@ -1231,7 +1231,7 @@ let PAGE='home', YM=today().slice(0,7);
 function startApp(){
   const mig=migrateFamily();initMenu();$('#lock').classList.add('hidden');$('#app').classList.remove('hidden');lastAct=Date.now();
   ensureIds();if(!PG[PAGE]&&!SEC[PAGE])PAGE='home';HIST=[];go(PAGE,true);
-  if(mig)save().then(()=>toast('সন্তান ও বাবা-মা এখন "ফ্যামিলি" মেনুতে'));setTimeout(gcImages,1500);
+  if(mig)save().then(()=>toast('সন্তান ও বাবা-মা এখন "ফ্যামিলি" মেনুতে'));setTimeout(gcImages,1500);setTimeout(gdAuto,4000);
 }
 const PG={home:()=>home(),daily:()=>daily(),settings:()=>settings(),menu:()=>menuPage(),menuedit:()=>menuEdit(),funds:()=>fundsPage(),recurring:()=>recurringPage(),reports:()=>reportsPage(),tree:()=>treePage(),zakat:()=>zakatPage(),tax:()=>taxPage()};
 let HIST=[],exitAt=0;
@@ -1540,12 +1540,13 @@ function settings(){
    <button class="btn full ghost" id="impB" style="margin-top:8px">♻️ ব্যাকআপ থেকে ফেরত আনুন</button>
    <p class="muted">ব্যাকআপ ফাইলটি পাসওয়ার্ড দিয়ে তালাবদ্ধ — Google Drive বা পেনড্রাইভে রাখা নিরাপদ। Excel ফাইলে কোনো তালা নেই, সাবধানে রাখুন।</p>
    <input type="file" id="fileX" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream,*/*" class="hidden"><input type="file" id="fileB" accept="*/*" class="hidden"></div>
+  <h2>Google Drive ব্যাকআপ</h2><div class="card" id="gdBox"></div>
   <h2>নিরাপত্তা</h2><div class="card">
    <label>অটো-লক (মিনিট নিষ্ক্রিয় থাকলে)</label><select id="lm">${[1,2,5,10,15].map(n=>`<option ${n==z.lockMin?'selected':''}>${n}</option>`).join('')}</select>
    <div id="bioBox" style="margin-top:12px"></div>
    <button class="btn full ghost" id="chpw" style="margin-top:12px">🔑 পাসওয়ার্ড পরিবর্তন</button>
    <button class="btn full danger" id="wipe" style="margin-top:8px">সব ডেটা মুছে ফেলুন</button>
-   <p class="muted">সব ডেটা AES-256 দিয়ে এনক্রিপ্ট করে শুধু এই ডিভাইসেই রাখা হয়। ইন্টারনেটে কিছু পাঠানো হয় না।</p></div>
+   <p class="muted">সব ডেটা AES-256 দিয়ে এনক্রিপ্ট করে এই ডিভাইসেই রাখা হয়। ${gdState().email?'Google Drive-এ শুধু পাসওয়ার্ড-তালাবদ্ধ ব্যাকআপ ফাইল যায় — পাসওয়ার্ড ছাড়া কেউ খুলতে পারবে না।':'ইন্টারনেটে কিছু পাঠানো হয় না।'}</p></div>
   <p class="muted" style="text-align:center">লেনদেন ${DATA.tx.length} · ব্যাংক ${DATA.banks.length} · সঞ্চয় ${DATA.savings.length} · সম্পত্তি ${DATA.property.length} · পরিবার ${DATA.children.length+DATA.parents.length}</p>`;
   $('#lm').onchange=async()=>{z.lockMin=+$('#lm').value;await save();settings()};
   $('#gozk').onclick=()=>go('zakat');$('#gotx').onclick=()=>go('tax');
@@ -1555,7 +1556,7 @@ function settings(){
   $('#impB').onclick=()=>openPicker('#fileB');$('#fileB').onchange=e=>{PICKING=0;lastAct=Date.now();importBackup(e.target.files[0])};
   $('#chpw').onclick=changePw;$('#gomenu').onclick=()=>go('menuedit');
   $('#wipe').onclick=async()=>{if(prompt('সব ডেটা মুছতে লিখুন: DELETE')==='DELETE'){await bioDisable();try{await IDB.clear()}catch(e){}localStorage.removeItem(VKEY);setFails(0);showLock(true)}};
-  bioSettings();
+  bioSettings();gdSettings();
 }
 async function bioSettings(){
   const box=$('#bioBox');if(!box)return;
@@ -1585,6 +1586,122 @@ async function download(blob,name){
     PICKING=Date.now();try{await P.Share.share({title:name,files:[w.uri],dialogTitle:'কোথায় রাখবেন? (Drive / WhatsApp / Files)'})}finally{PICKING=0;lastAct=Date.now()}
   }catch(e){if(!/cancel/i.test(e&&e.message||''))alert('ফাইল শেয়ার করা যায়নি: '+(e&&e.message||e))}return}
   saveLink(blob,name);toast('ডাউনলোড হয়েছে');
+}
+/* ================= Google Drive backup (Android app) =================
+   Signs in through Google Play services (android-patch/GDrivePlugin.java) with the
+   "drive.file" scope, so the app sees only the files it made. Backups are the same
+   password-encrypted file as "এনক্রিপ্টেড ব্যাকআপ নিন", kept in a "Roni Hisab Backup" folder. */
+const GD_KEY='roniHisab.gdrive',GD_API='https://www.googleapis.com/drive/v3',GD_UP='https://www.googleapis.com/upload/drive/v3',GD_FOLDER='Roni Hisab Backup',GD_KEEP=10,GD_DAY=24*3600e3;
+const GDP=()=>NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.GDrive;
+const gdState=()=>{try{return JSON.parse(LS.get(GD_KEY)||'{}')}catch(e){return{}}};
+const gdSet=o=>{const s=Object.assign(gdState(),o);LS.set(GD_KEY,JSON.stringify(s));return s};
+let GD_TOK=null,GD_TOK_AT=0,GD_BUSY=false;
+function gdErrText(e){const m=String(e&&(e.message||e.code)||e);
+  if(/cancel/i.test(m))return 'বাতিল করা হয়েছে';
+  if(/DEVELOPER_ERROR|\b10:|UNREGISTERED|unregistered/i.test(m))return 'Google এই অ্যাপটি চিনছে না — Google Cloud-এ Android OAuth client (package com.roni.hisab ও SHA-1) যোগ করতে হবে';
+  if(/accessNotConfigured|has not been used|is disabled/i.test(m))return 'Google Cloud প্রজেক্টে "Google Drive API" চালু করা নেই';
+  if(/Failed to fetch|NetworkError|network|\b7:/i.test(m))return 'ইন্টারনেট সংযোগ নেই';
+  if(/NEED_CONSENT|sign-in needed/i.test(m))return 'Google-এ আবার সাইন ইন করতে হবে — "Google Drive সংযুক্ত করুন" চাপুন';
+  return m}
+async function gdToken(interactive,fresh){
+  if(!fresh&&GD_TOK&&Date.now()-GD_TOK_AT<45*60e3)return GD_TOK;
+  const P=GDP();if(!P)throw new Error('Google Drive ব্যাকআপ শুধু Android অ্যাপে পাওয়া যায়');
+  if(interactive)PICKING=Date.now();
+  try{const r=await P.authorize({interactive:!!interactive});GD_TOK=r.accessToken;GD_TOK_AT=Date.now();return GD_TOK}
+  finally{if(interactive){PICKING=0;lastAct=Date.now()}}
+}
+async function gdFetch(url,opt,interactive){
+  opt=opt||{};let tok=await gdToken(interactive);
+  for(let i=0;i<2;i++){
+    const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({},opt.headers||{},{Authorization:'Bearer '+tok})}));
+    if(r.status===401&&i===0){GD_TOK=null;tok=await gdToken(interactive,true);continue}
+    if(!r.ok){let m='Drive error '+r.status;try{const j=await r.json();m=(j.error&&(j.error.message||j.error.status))||m;if(j.error&&j.error.errors&&j.error.errors[0])m+=' ('+j.error.errors[0].reason+')'}catch(e){}throw new Error(m)}
+    return r}
+}
+const gdJSON=async(url,opt,inter)=>(await gdFetch(url,opt,inter)).json();
+const gdQ=s=>"'"+String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")+"'";
+async function gdFolder(inter){
+  const st=gdState();
+  if(st.folder){try{const f=await gdJSON(GD_API+'/files/'+encodeURIComponent(st.folder)+'?fields=id,trashed',{},inter);if(!f.trashed)return f.id}catch(e){if(!/404|not found/i.test(String(e.message)))throw e}}
+  const q=`mimeType='application/vnd.google-apps.folder' and name=${gdQ(GD_FOLDER)} and trashed=false`;
+  const l=await gdJSON(GD_API+'/files?spaces=drive&fields=files(id)&q='+encodeURIComponent(q),{},inter);
+  let id=l.files&&l.files[0]&&l.files[0].id;
+  if(!id)id=(await gdJSON(GD_API+'/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:GD_FOLDER,mimeType:'application/vnd.google-apps.folder'})},inter)).id;
+  gdSet({folder:id});return id}
+async function gdList(inter){
+  const fid=await gdFolder(inter);
+  const q=`${gdQ(fid)} in parents and trashed=false`;
+  return (await gdJSON(GD_API+'/files?spaces=drive&orderBy=createdTime desc&pageSize=50&fields=files(id,name,size,createdTime)&q='+encodeURIComponent(q),{},inter)).files||[]}
+async function gdConnect(){
+  await gdToken(true,true);
+  const a=await gdJSON(GD_API+'/about?fields=user(emailAddress,displayName)',{},true);
+  gdSet({email:a.user&&a.user.emailAddress||'',name:a.user&&a.user.displayName||'',auto:gdState().auto!==false,err:''});
+  await gdFolder(true);
+}
+async function gdBackup(inter){
+  if(!KEY)throw new Error('অ্যাপ লক করা');
+  if(GD_BUSY)throw new Error('ব্যাকআপ চলছে…');GD_BUSY=true;
+  try{
+    const fid=await gdFolder(inter),body=await backupJSON(),d=new Date();
+    const name='RoniHisab-backup-'+today()+'_'+pad(d.getHours())+pad(d.getMinutes())+'.rhb';
+    const bd='rhb'+uid().replace(/-/g,'');
+    const meta={name,parents:[fid],mimeType:'application/json',appProperties:{app:'RoniHisab'}};
+    const mp=`--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${bd}--`;
+    const f=await gdJSON(GD_UP+'/files?uploadType=multipart&fields=id,name,size,createdTime',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body:mp},inter);
+    gdSet({last:Date.now(),lastName:f.name,lastSize:+f.size||body.length,err:''});
+    try{const all=await gdList(inter);for(const o of all.slice(GD_KEEP))await gdFetch(GD_API+'/files/'+encodeURIComponent(o.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})},inter)}catch(e){}
+    return f}
+  finally{GD_BUSY=false}
+}
+async function gdAuto(){
+  const st=gdState();if(!GDP()||!st.email||st.auto===false||!KEY)return;
+  if(st.last&&Date.now()-st.last<GD_DAY)return;
+  try{await gdBackup(false);if($('#gdBox'))gdSettings()}
+  catch(e){gdSet({err:gdErrText(e),errAt:Date.now()});if($('#gdBox'))gdSettings()}
+}
+async function gdDisconnect(){
+  const t=GD_TOK;GD_TOK=null;LS.del(GD_KEY);
+  if(t){try{await fetch('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'}})}catch(e){}}
+}
+const gdWhen=ms=>{const d=new Date(ms);return fmtDate(ymd(d))+', '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const gdSize=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+function gdSettings(){
+  const box=$('#gdBox');if(!box)return;
+  if(!GDP()){box.innerHTML='<p class="muted" style="margin:0">☁️ Google Drive-এ অটো ব্যাকআপ — Android অ্যাপে পাওয়া যায়। এখানে "এনক্রিপ্টেড ব্যাকআপ নিন" দিয়ে ফাইলটি নিজে Drive-এ রাখুন।</p>';return}
+  const st=gdState();
+  if(!st.email){
+    box.innerHTML=`<button class="btn full" id="gdCon">☁️ Google Drive সংযুক্ত করুন</button>
+     <p class="muted" style="margin:8px 0 0">আপনার Google Drive-এর "${GD_FOLDER}" ফোল্ডারে পাসওয়ার্ড-তালাবদ্ধ ব্যাকআপ রাখা হবে। অ্যাপটি শুধু নিজের বানানো ফাইলগুলো দেখতে পায়, Drive-এর অন্য কিছু নয়।</p><div class="err" id="gdErr"></div>`;
+    $('#gdCon').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='সংযোগ হচ্ছে…';
+      try{await gdConnect();toast('Google Drive সংযুক্ত হয়েছে');gdSettings();
+        if(confirm('এখনই প্রথম ব্যাকআপ নেবেন?')){toast('Drive-এ ব্যাকআপ হচ্ছে…');try{await gdBackup(true);toast('Drive-এ ব্যাকআপ হয়েছে ✓')}catch(x){gdSet({err:gdErrText(x)})}gdSettings()}}
+      catch(x){b.disabled=false;b.textContent='☁️ Google Drive সংযুক্ত করুন';const er=$('#gdErr');if(er)er.textContent=gdErrText(x)}};
+    return}
+  box.innerHTML=`<p style="margin:0 0 6px">☁️ <b>${esc(st.email)}</b></p>
+   <p class="muted" style="margin:0 0 8px">${st.last?'শেষ ব্যাকআপ: '+esc(gdWhen(st.last))+(st.lastSize?' · '+gdSize(st.lastSize):''):'এখনো কোনো ব্যাকআপ নেওয়া হয়নি'}</p>
+   ${st.err?`<div class="err" style="margin:0 0 8px">⚠️ ${esc(st.err)}</div>`:''}
+   <div class="grid"><button class="btn" id="gdNow">⬆️ এখনই ব্যাকআপ</button><button class="btn ghost" id="gdRes">⬇️ Drive থেকে ফেরত</button></div>
+   <div class="toggle"><span>🔄 প্রতিদিন অটো ব্যাকআপ</span><input type="checkbox" id="gdAuto" ${st.auto!==false?'checked':''}></div>
+   <p class="muted" style="margin:0 0 8px">অ্যাপ খোলার পর দিনে একবার নিজে থেকেই ব্যাকআপ হয়। Drive-এ শেষ ${GD_KEEP}টি ব্যাকআপ রাখা হয়।</p>
+   <button class="btn full ghost" id="gdOff">সংযোগ বিচ্ছিন্ন করুন</button>`;
+  $('#gdNow').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='ব্যাকআপ হচ্ছে…';
+    try{await gdBackup(true);toast('Drive-এ ব্যাকআপ হয়েছে ✓')}catch(x){gdSet({err:gdErrText(x)});toast(gdErrText(x))}gdSettings()};
+  $('#gdRes').onclick=gdRestorePick;
+  $('#gdAuto').onchange=e=>{gdSet({auto:e.target.checked});toast(e.target.checked?'অটো ব্যাকআপ চালু':'অটো ব্যাকআপ বন্ধ')};
+  $('#gdOff').onclick=async()=>{if(!confirm('Google Drive সংযোগ বিচ্ছিন্ন করবেন?\n\nDrive-এ রাখা ব্যাকআপগুলো মুছবে না।'))return;await gdDisconnect();toast('সংযোগ বিচ্ছিন্ন');gdSettings()};
+}
+async function gdRestorePick(){
+  openModal('<h3>⬇️ Drive থেকে ফেরত আনুন</h3><p class="muted">ব্যাকআপের তালিকা আনা হচ্ছে…</p>');
+  let files;try{files=await gdList(true)}catch(e){openModal(`<h3>⬇️ Drive থেকে ফেরত আনুন</h3><div class="err">${esc(gdErrText(e))}</div><div class="acts"><button class="btn ghost" id="gdx">বন্ধ</button></div>`);$('#gdx').onclick=closeModal;return}
+  if(!$('#sheet h3'))return;
+  openModal(`<h3>⬇️ Drive থেকে ফেরত আনুন</h3><p class="muted" style="margin:0 0 8px">কোন ব্যাকআপটি ফেরত আনবেন?</p>
+   ${files.length?files.map(f=>`<button class="btn full ghost" style="margin-top:6px;text-align:left" data-gd="${esc(f.id)}" data-n="${esc(f.name)}">🗂️ ${esc(gdWhen(Date.parse(f.createdTime)))} · ${gdSize(+f.size||0)}</button>`).join(''):'<p class="muted">Drive-এ কোনো ব্যাকআপ পাওয়া যায়নি।</p>'}
+   <div class="err" id="gde"></div><div class="acts"><button class="btn ghost" id="gdx">বাতিল</button></div>`);
+  $('#gdx').onclick=closeModal;
+  document.querySelectorAll('[data-gd]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='ডাউনলোড হচ্ছে…';
+    try{const txt=await (await gdFetch(GD_API+'/files/'+encodeURIComponent(b.dataset.gd)+'?alt=media',{},true)).text();
+      closeModal();importBackup(new File([txt],b.dataset.n,{type:'application/json'}))}
+    catch(e){b.disabled=false;b.textContent='আবার চেষ্টা করুন';$('#gde').textContent=gdErrText(e)}});
 }
 function saveLink(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function changePw(){
